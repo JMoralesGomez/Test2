@@ -1,0 +1,36 @@
+name: CI DevOps
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: devops-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validar-y-construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Instalar dependencias
+        run: pip install -r requirements-dev.txt
+      - name: Ejecutar pruebas
+        run: pytest
+      - name: Construir imagen
+        run: docker build --tag devsecops-lab:${{ github.sha }} .
+      - name: Comprobar endpoint en contenedor
+        run: |
+          docker run --detach --rm --name laboratorio -p 5000:5000 devsecops-lab:${{ github.sha }}
+          for intento in {1..20}; do
+            if curl --fail http://127.0.0.1:5000/health; then break; fi
+            sleep 2
+          done
+          curl --fail http://127.0.0.1:5000/api/v1/productos
+          docker stop laboratorio
